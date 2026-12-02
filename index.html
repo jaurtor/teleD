@@ -445,7 +445,7 @@ function cargarPuntos(emb) {
   if (ptsLayer) { map.removeLayer(ptsLayer); ptsLayer = null; }
   map.closePopup(); ptRango = null; $("npts").textContent = "";
   (ptsCache.has(emb.nombre) ? Promise.resolve(ptsCache.get(emb.nombre))
-    : rpc("puntos_muestreo", {p_nombre: emb.nombre, p_fid: emb.fid}).then(r => (ptsCache.set(emb.nombre, r || []), r || [])))
+    : rpc("puntos_embalse", {p_nombre: emb.nombre, p_fid: emb.fid}).then(r => (ptsCache.set(emb.nombre, r || []), r || [])))
     .then(pts => {
       if (S.emb !== emb) return;
       $("npts").textContent = pts.length ? pts.length + " puntos de muestreo (pulsa uno para ver su evolución)" : "Sin puntos de muestreo";
