@@ -134,7 +134,8 @@ const ms = f => Date.parse(f + "T00:00:00Z");
 const fmt = (f, o = {day: "numeric", month: "short", year: "numeric"}) =>
   new Date(ms(f)).toLocaleDateString("es-ES", {...o, timeZone: "UTC"});
 const S = {emb: null, par: null, idx: 0};
-let map, overlay, contorno, chart;
+let map, overlay, contorno, chart, ptsLayer, ptChart, ptSel, ptEl;
+const ptsCache = new Map(), serCache = new Map();
 
 /* ---------- Supabase (RPC de solo lectura) ---------- */
 const ESC = {
@@ -270,6 +271,7 @@ function iniciarMapa() {
   const pnoa = wmts("https://www.ign.es/wmts/pnoa-ma", "OI.OrthoimageCoverage", "PNOA © IGN", 20);
   const base = wmts("https://www.ign.es/wmts/ign-base", "IGNBaseTodo", "Mapa base © IGN", 20);
   osm.addTo(map);
+  map.on("popupclose", () => { ptSel = null; if (ptChart) { ptChart.destroy(); ptChart = null; } });
   map.on("moveend", () => { clearTimeout(hrTimer); hrTimer = setTimeout(hrCargar, 250); });
   L.control.layers({"OpenStreetMap": osm, "Mapa base IGN": base, "Ortofoto PNOA": pnoa}, null, {collapsed: false}).addTo(map);
 }
@@ -291,6 +293,7 @@ function abrir(slug) {
       if (contorno) map.removeLayer(contorno);
       contorno = L.geoJSON(g, {style: {color: "#fff", weight: 1.5, fill: false}}).addTo(map);
     }).catch(() => {});
+  cargarPuntos(emb);
   const keys = Object.keys(S.emb.parametros);
   $("params").innerHTML = "";
   keys.forEach(k => {
@@ -321,7 +324,7 @@ function cambiarParametro(k, primera) {
     const t = ms(fechaActual);
     S.idx = im.reduce((b, i, n) => Math.abs(ms(i.fecha) - t) < Math.abs(ms(im[b].fecha) - t) ? n : b, 0);
   }
-  grafica(); mostrar(primera);
+  grafica(); mostrar(primera); pintarPunto();
 }
 
 /* ---------- Detalle a resolución nativa (rasters grandes) ----------
@@ -432,6 +435,62 @@ function leyenda(e) {
     e.colores.map((x, n) => `rgb(${x}) ${(L_[n] - a) / (z - a) * 100}%`).join(",") + ")";
   const paso = Math.ceil(L_.length / 5);
   $("ticks").innerHTML = L_.filter((_, n) => n % paso === 0 || n === L_.length - 1).map(v => `<span>${nf(v, d)}</span>`).join("");
+}
+
+/* ---------- Puntos de muestreo ---------- */
+function cargarPuntos(emb) {
+  if (ptsLayer) { map.removeLayer(ptsLayer); ptsLayer = null; }
+  map.closePopup();
+  (ptsCache.has(emb.nombre) ? Promise.resolve(ptsCache.get(emb.nombre))
+    : rpc("puntos_embalse", {p_nombre: emb.nombre}).then(r => (ptsCache.set(emb.nombre, r || []), r || [])))
+    .then(pts => {
+      if (S.emb !== emb) return;
+      ptsLayer = L.layerGroup(pts.map(p => {
+        const campo = p.terreno && p.terreno.length;
+        const m = L.circleMarker([p.lat, p.lon], {pane: "markerPane", radius: 7, color: "#fff", weight: 2,
+          fillColor: campo ? "#e08a00" : "#10282f", fillOpacity: 1});
+        m.bindTooltip(p.cod + (campo ? " (con datos de campo)" : ""));
+        m.on("click", () => {
+          ptEl = document.createElement("div");
+          ptEl.innerHTML = '<b></b><div style="width:320px;height:190px"><canvas></canvas></div><div class="pdef" style="min-height:0"></div>';
+          ptEl.firstChild.textContent = "Punto " + p.cod;
+          m.unbindPopup().bindPopup(ptEl, {maxWidth: 360, minWidth: 340}).openPopup();
+          ptSel = p; pintarPunto();
+        });
+        return m;
+      })).addTo(map);
+    }).catch(() => {});
+}
+
+async function pintarPunto() {
+  if (!ptSel || !S.par || !ptEl) return;
+  const p = P(), pt = ptSel, par = S.par, inf = ptEl.querySelector(".pdef"), key = pt.cod + "|" + par;
+  let ser = serCache.get(key);
+  if (!ser) {
+    inf.textContent = "Cargando…";
+    try {
+      const r = await rpc("punto_serie", {p_tablas: p.imagenes.map(i => i.tabla), p_x: pt.x, p_y: pt.y});
+      ser = new Map(r.map(a => [a.tabla, a.valor])); serCache.set(key, ser);
+    } catch (e) { inf.textContent = "Error: " + e.message; return; }
+  }
+  if (ptSel !== pt || S.par !== par) return;
+  const sat = p.imagenes.map(i => ({x: ms(i.fecha), y: ser.get(i.tabla)})).filter(d => d.y != null);
+  const campo = (pt.terreno || []).filter(t => t[par] != null).map(t => ({x: ms(t.fecha), y: t[par]}));
+  inf.textContent = (sat.length ? "" : "Sin valor de píxel en este punto. ") + (campo.length || par === "pc" ? "" : "Sin muestreos de campo.");
+  if (ptChart) ptChart.destroy();
+  ptChart = new Chart(ptEl.querySelector("canvas"), {
+    type: "line",
+    data: {datasets: [
+      {label: "Sentinel-2 (píxel)", data: sat, borderColor: "#0a6c7a", backgroundColor: "#0a6c7a", borderWidth: 1.5, pointRadius: 2.5},
+      {label: "Campo", data: campo, showLine: false, borderColor: "#e08a00", backgroundColor: "#e08a00", pointStyle: "triangle", pointRadius: 6}]},
+    options: {parsing: false, maintainAspectRatio: false, animation: false,
+      plugins: {legend: {labels: {boxWidth: 10, font: {size: 11}}}, tooltip: {callbacks: {
+        title: t => new Date(t[0].parsed.x).toLocaleDateString("es-ES", {timeZone: "UTC"}),
+        label: t => `${t.dataset.label}: ${nf(t.parsed.y)} ${p.unidad}`}}},
+      scales: {x: {type: "linear", ticks: {maxTicksLimit: 5, font: {size: 10}, callback: v =>
+          new Date(v).toLocaleDateString("es-ES", {month: "short", year: "2-digit", timeZone: "UTC"})}, grid: {color: "#e1e8e6"}},
+        y: {title: {display: true, text: p.unidad, font: {size: 10}}, ticks: {font: {size: 10}}, grid: {color: "#e1e8e6"}}}}
+  });
 }
 
 function grafica() {
