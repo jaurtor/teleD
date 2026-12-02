@@ -134,7 +134,7 @@ const ms = f => Date.parse(f + "T00:00:00Z");
 const fmt = (f, o = {day: "numeric", month: "short", year: "numeric"}) =>
   new Date(ms(f)).toLocaleDateString("es-ES", {...o, timeZone: "UTC"});
 const S = {emb: null, par: null, idx: 0};
-let map, overlay, contorno, chart, ptsLayer, ptChart, ptSel, ptEl;
+let map, overlay, contorno, chart, ptsLayer, ptChart, ptSel, ptEl, ptRango = null;
 const ptsCache = new Map(), serCache = new Map();
 
 /* ---------- Supabase (RPC de solo lectura) ---------- */
@@ -440,7 +440,7 @@ function leyenda(e) {
 /* ---------- Puntos de muestreo ---------- */
 function cargarPuntos(emb) {
   if (ptsLayer) { map.removeLayer(ptsLayer); ptsLayer = null; }
-  map.closePopup();
+  map.closePopup(); ptRango = null;
   (ptsCache.has(emb.nombre) ? Promise.resolve(ptsCache.get(emb.nombre))
     : rpc("puntos_embalse", {p_nombre: emb.nombre}).then(r => (ptsCache.set(emb.nombre, r || []), r || [])))
     .then(pts => {
@@ -452,9 +452,13 @@ function cargarPuntos(emb) {
         m.bindTooltip(p.cod + (campo ? " (con datos de campo)" : ""));
         m.on("click", () => {
           ptEl = document.createElement("div");
-          ptEl.innerHTML = '<b></b><div style="width:320px;height:190px"><canvas></canvas></div><div class="pdef" style="min-height:0"></div>';
+          ptEl.innerHTML = '<b></b><div style="font-size:12px;margin:4px 0">Desde <input type="date" class="d0"> hasta <input type="date" class="d1"></div><div style="width:320px;height:190px"><canvas></canvas></div><div class="pdef" style="min-height:0"></div>';
           ptEl.firstChild.textContent = "Punto " + p.cod;
           m.unbindPopup().bindPopup(ptEl, {maxWidth: 360, minWidth: 340}).openPopup();
+          ptEl.querySelectorAll("input").forEach(i => i.onchange = () => {
+            const a = ptEl.querySelector(".d0").value, b = ptEl.querySelector(".d1").value;
+            if (a && b && a <= b) { ptRango = [a, b]; pintarPunto(); }
+          });
           ptSel = p; pintarPunto();
         });
         return m;
@@ -477,6 +481,8 @@ async function pintarPunto() {
   const sat = p.imagenes.map(i => ({x: ms(i.fecha), y: ser.get(i.tabla)})).filter(d => d.y != null);
   const campo = (pt.terreno || []).filter(t => t[par] != null).map(t => ({x: ms(t.fecha), y: t[par]}));
   inf.textContent = (sat.length ? "" : "Sin valor de píxel en este punto. ") + (campo.length || par === "pc" ? "" : "Sin muestreos de campo.");
+  const rg = ptRango || [p.imagenes[0].fecha, p.imagenes[p.imagenes.length - 1].fecha];
+  ptEl.querySelector(".d0").value = rg[0]; ptEl.querySelector(".d1").value = rg[1];
   if (ptChart) ptChart.destroy();
   ptChart = new Chart(ptEl.querySelector("canvas"), {
     type: "line",
@@ -487,7 +493,7 @@ async function pintarPunto() {
       plugins: {legend: {labels: {boxWidth: 10, font: {size: 11}}}, tooltip: {callbacks: {
         title: t => new Date(t[0].parsed.x).toLocaleDateString("es-ES", {timeZone: "UTC"}),
         label: t => `${t.dataset.label}: ${nf(t.parsed.y)} ${p.unidad}`}}},
-      scales: {x: {type: "linear", ticks: {maxTicksLimit: 5, font: {size: 10}, callback: v =>
+      scales: {x: {type: "linear", min: ms(rg[0]) - 5 * 864e5, max: ms(rg[1]) + 5 * 864e5, ticks: {maxTicksLimit: 5, font: {size: 10}, callback: v =>
           new Date(v).toLocaleDateString("es-ES", {month: "short", year: "2-digit", timeZone: "UTC"})}, grid: {color: "#e1e8e6"}},
         y: {title: {display: true, text: p.unidad, font: {size: 10}}, ticks: {font: {size: 10}}, grid: {color: "#e1e8e6"}}}}
   });
