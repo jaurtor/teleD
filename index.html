@@ -9,22 +9,24 @@
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
+.fb{border:1px solid var(--line);background:#fff;border-radius:4px;padding:2px 8px}
+.fb:hover{border-color:var(--ink)}
 .pdef{font-size:12px;line-height:1.35;color:var(--muted);margin-top:6px;min-height:2.7em}
-#cal{margin-top:8px;padding:8px;background:#fff;border:1px solid var(--ink);border-radius:6px;box-shadow:0 4px 14px rgba(0,0,0,.2)}
-#cal[hidden]{display:none}
-#cal .ch{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
-#cal .ch button{border:1px solid var(--line);background:#fff;border-radius:4px;width:28px;height:26px}
-#cal .ch button:disabled{opacity:.3}
-#cal .ch .tit{flex:1;width:auto;border:0;background:none;font-weight:700;font-size:14px}
-#cal .g3{grid-template-columns:repeat(3,1fr)}
-#cal .cg button.off{background:none;color:#9aa8a6;font-weight:400}
-#cal .cg button.off:hover{background:var(--water);color:#fff}
-#cal .cg{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;text-align:center;font-size:12px}
-#cal .w{color:var(--muted);font-size:11px;padding:2px 0}
-#cal .x{color:#b9c4c2;padding:5px 0}
-#cal .cg button{border:0;border-radius:4px;padding:5px 0;background:#d9eceb;color:var(--ink);font-weight:700}
-#cal .cg button:hover{background:var(--water);color:#fff}
-#cal .cg button.sel{background:var(--ink);color:#fff}
+.cal{margin-top:8px;padding:8px;background:#fff;border:1px solid var(--ink);border-radius:6px;box-shadow:0 4px 14px rgba(0,0,0,.2)}
+.cal[hidden]{display:none}
+.cal .ch{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
+.cal .ch button{border:1px solid var(--line);background:#fff;border-radius:4px;width:28px;height:26px}
+.cal .ch button:disabled{opacity:.3}
+.cal .ch .tit{flex:1;width:auto;border:0;background:none;font-weight:700;font-size:14px}
+.cal .g3{grid-template-columns:repeat(3,1fr)}
+.cal .cg button.off{background:none;color:#9aa8a6;font-weight:400}
+.cal .cg button.off:hover{background:var(--water);color:#fff}
+.cal .cg{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;text-align:center;font-size:12px}
+.cal .w{color:var(--muted);font-size:11px;padding:2px 0}
+.cal .x{color:#b9c4c2;padding:5px 0}
+.cal .cg button{border:0;border-radius:4px;padding:5px 0;background:#d9eceb;color:var(--ink);font-weight:700}
+.cal .cg button:hover{background:var(--water);color:#fff}
+.cal .cg button.sel{background:var(--ink);color:#fff}
 :root{--paper:#f1f4f2;--panel:#fbfcfb;--ink:#10282f;--muted:#5b7077;--line:#c9d4d2;--water:#0a6c7a;--mark:#b4441c;
  --serif:"Fraunces",Georgia,serif;--sans:"Instrument Sans",system-ui,sans-serif}
 *{box-sizing:border-box}
@@ -96,11 +98,12 @@ main{display:grid;grid-template-rows:1fr 300px;min-width:0;min-height:0}
   <aside>
     <button id="volver">‹ Todos los embalses</button>
     <h2 id="tit"></h2>
+    <div class="lab" id="npts" style="margin:-10px 0 0"></div>
     <div><span class="lab">Parámetro</span><div class="seg" id="params"></div><div class="pdef" id="pdef"></div></div>
     <div style="position:relative">
       <span class="lab">Fecha de la imagen</span>
       <div class="fecha"><button id="prev" aria-label="Fecha anterior">‹</button><button id="fecha" aria-label="Abrir calendario"></button><button id="next" aria-label="Fecha siguiente">›</button></div>
-      <div id="cal" hidden></div>
+      <div id="cal" class="cal" hidden></div>
       <input type="range" id="slider" min="0" value="0" aria-label="Seleccionar fecha">
     </div>
     <dl id="stats"></dl>
@@ -398,7 +401,7 @@ async function mostrar(ajustar) {
   const p = P(), i = p.imagenes[S.idx], mi = ++tok;
   hrReset();
   $("fecha").textContent = fmt(i.fecha) + " ▾"; $("slider").value = S.idx;
-  if (!$("cal").hidden) { calMes = null; calVista = "d"; calRender(); }
+  if (!$("cal").hidden) calAbrir($("cal"), calMain());
   $("prev").disabled = S.idx === 0; $("next").disabled = S.idx === p.imagenes.length - 1;
   $("stats").innerHTML = [["Media", i.media], ["Mediana", i.mediana], ["Mínimo", i.min], ["Máximo", i.max]]
     .map(([t, v]) => `<dt>${t}</dt><dd>${nf(v)} ${p.unidad}</dd>`).join("")
@@ -440,11 +443,12 @@ function leyenda(e) {
 /* ---------- Puntos de muestreo ---------- */
 function cargarPuntos(emb) {
   if (ptsLayer) { map.removeLayer(ptsLayer); ptsLayer = null; }
-  map.closePopup(); ptRango = null;
+  map.closePopup(); ptRango = null; $("npts").textContent = "";
   (ptsCache.has(emb.nombre) ? Promise.resolve(ptsCache.get(emb.nombre))
-    : rpc("puntos_embalse", {p_nombre: emb.nombre}).then(r => (ptsCache.set(emb.nombre, r || []), r || [])))
+    : rpc("puntos_embalse", {p_nombre: emb.nombre, p_fid: emb.fid}).then(r => (ptsCache.set(emb.nombre, r || []), r || [])))
     .then(pts => {
       if (S.emb !== emb) return;
+      $("npts").textContent = pts.length ? pts.length + " puntos de muestreo (pulsa uno para ver su evolución)" : "Sin puntos de muestreo";
       ptsLayer = L.layerGroup(pts.map(p => {
         const campo = p.terreno && p.terreno.length;
         const m = L.circleMarker([p.lat, p.lon], {pane: "markerPane", radius: 7, color: "#fff", weight: 2,
@@ -452,20 +456,32 @@ function cargarPuntos(emb) {
         m.bindTooltip(p.cod + (campo ? " (con datos de campo)" : ""));
         m.on("click", () => {
           ptEl = document.createElement("div");
-          ptEl.innerHTML = '<b></b><div style="font-size:12px;margin:4px 0">Desde <input type="date" class="d0"> hasta <input type="date" class="d1"></div><div style="width:320px;height:190px"><canvas></canvas></div><div class="pdef" style="min-height:0"></div>';
+          ptEl.innerHTML = '<b></b><div style="font-size:12px;margin:4px 0">Desde <button class="fb d0"></button> hasta <button class="fb d1"></button></div><div style="position:relative;width:320px;height:190px"><canvas></canvas><div class="cal" hidden style="position:absolute;top:0;left:0;right:0;z-index:5;margin:0"></div></div><div class="pdef" style="min-height:0"></div>';
           ptEl.firstChild.textContent = "Punto " + p.cod;
           m.unbindPopup().bindPopup(ptEl, {maxWidth: 360, minWidth: 340}).openPopup();
-          ptEl.querySelectorAll("input").forEach(i => i.onchange = () => {
-            const a = ptEl.querySelector(".d0").value, b = ptEl.querySelector(".d1").value;
-            if (a && b && a <= b) { ptRango = [a, b]; pintarPunto(); }
+          const cal = ptEl.querySelector(".cal");
+          let cual = 0;
+          const cfg = () => {
+            const fs = P().imagenes.map(i => i.fecha).concat((p.terreno || []).map(t => t.fecha)).sort();
+            return {min: fs[0], max: fs[fs.length - 1], act: rangoPt()[cual], pick: f => {
+              const r = [...rangoPt()]; r[cual] = f;
+              if (r[0] > r[1]) r[1 - cual] = f;
+              ptRango = r; cal.hidden = true; pintarPunto();
+            }};
+          };
+          ["d0", "d1"].forEach((c, k) => ptEl.querySelector("." + c).onclick = e => {
+            e.stopPropagation();
+            if (cal.hidden || cual !== k) { cual = k; calAbrir(cal, cfg()); cal.hidden = false; } else cal.hidden = true;
           });
+          cal.onclick = e => calClick(e, cal, cfg);
           ptSel = p; pintarPunto();
         });
         return m;
       })).addTo(map);
-    }).catch(() => {});
+    }).catch(e => { if (S.emb === emb) $("npts").textContent = "Puntos de muestreo: error " + e.message; });
 }
 
+const rangoPt = () => ptRango || [P().imagenes[0].fecha, P().imagenes[P().imagenes.length - 1].fecha];
 async function pintarPunto() {
   if (!ptSel || !S.par || !ptEl) return;
   const p = P(), pt = ptSel, par = S.par, inf = ptEl.querySelector(".pdef"), key = pt.cod + "|" + par;
@@ -481,8 +497,8 @@ async function pintarPunto() {
   const sat = p.imagenes.map(i => ({x: ms(i.fecha), y: ser.get(i.tabla)})).filter(d => d.y != null);
   const campo = (pt.terreno || []).filter(t => t[par] != null).map(t => ({x: ms(t.fecha), y: t[par]}));
   inf.textContent = (sat.length ? "" : "Sin valor de píxel en este punto. ") + (campo.length || par === "pc" ? "" : "Sin muestreos de campo.");
-  const rg = ptRango || [p.imagenes[0].fecha, p.imagenes[p.imagenes.length - 1].fecha];
-  ptEl.querySelector(".d0").value = rg[0]; ptEl.querySelector(".d1").value = rg[1];
+  const rg = rangoPt();
+  ptEl.querySelector(".d0").textContent = fmt(rg[0]) + " ▾"; ptEl.querySelector(".d1").textContent = fmt(rg[1]) + " ▾";
   if (ptChart) ptChart.destroy();
   ptChart = new Chart(ptEl.querySelector("canvas"), {
     type: "line",
@@ -531,43 +547,51 @@ function grafica() {
 /* ---------- Eventos ---------- */
 $("volver").onclick = () => { $("visor").hidden = true; $("inicio").hidden = false; location.hash = ""; document.title = "Embalses · Sentinel-2"; };
 const MESES = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
-let calMes = null, calVista = "d";
-function calRender() {
-  const im = P().imagenes, z = v => String(v).padStart(2, "0"), mp = {}, mc = new Set(), an = new Set();
-  im.forEach((i, n) => { mp[i.fecha] = n; mc.add(i.fecha.slice(0, 7)); an.add(+i.fecha.slice(0, 4)); });
-  if (!calMes) calMes = {y: +im[S.idx].fecha.slice(0, 4), m: +im[S.idx].fecha.slice(5, 7) - 1};
-  const {y, m} = calMes, y0 = Math.min(...an), y1 = Math.max(...an), cur = `${y}-${z(m + 1)}`, act = im[S.idx].fecha;
+const z2 = v => String(v).padStart(2, "0");
+function calRender(el, cfg) {
+  const st = el._s, F = cfg.fechas, mp = new Set(F || []), mc = new Set(), an = new Set();
+  let mn = cfg.min, mx = cfg.max;
+  if (F) { F.forEach(f => { mc.add(f.slice(0, 7)); an.add(+f.slice(0, 4)); }); mn = F[0]; mx = F[F.length - 1]; }
+  else for (let a = +mn.slice(0, 4); a <= +mx.slice(0, 4); a++) an.add(a);
+  const ok = f => F ? mp.has(f) : f >= mn && f <= mx, okM = c => F ? mc.has(c) : c >= mn.slice(0, 7) && c <= mx.slice(0, 7);
+  const act = cfg.act;
+  if (!st.mes) st.mes = {y: +act.slice(0, 4), m: +act.slice(5, 7) - 1};
+  const {y, m} = st.mes, y0 = Math.min(...an), y1 = Math.max(...an), cur = `${y}-${z2(m + 1)}`;
   const fl = (d, off) => `<button data-d="${d}" ${off ? "disabled" : ""}>${d < 0 ? "‹" : "›"}</button>`;
-  const cls = (sel, ok) => sel ? ' class="sel"' : ok ? "" : ' class="off"';
+  const cls = (sel, o) => sel ? ' class="sel"' : o ? "" : ' class="off"';
   let h;
-  if (calVista === "y") {
+  if (st.vista === "y") {
     h = '<div class="cg g3">';
     for (let a = y0; a <= y1; a++) h += `<button data-y="${a}"${cls(a === +act.slice(0, 4), an.has(a))}>${a}</button>`;
-  } else if (calVista === "m") {
+  } else if (st.vista === "m") {
     h = `<div class="ch">${fl(-12, y <= y0)}<button class="tit" data-v="y">${y} ▾</button>${fl(12, y >= y1)}</div><div class="cg g3">`
-      + MESES.map((n, k) => { const c = `${y}-${z(k + 1)}`; return `<button data-k="${k}"${cls(c === act.slice(0, 7), mc.has(c))}>${n.slice(0, 3)}</button>`; }).join("");
+      + MESES.map((n, k) => { const c = `${y}-${z2(k + 1)}`; return `<button data-k="${k}"${cls(c === act.slice(0, 7), okM(c))}>${n.slice(0, 3)}</button>`; }).join("");
   } else {
     const off = (new Date(Date.UTC(y, m, 1)).getUTCDay() + 6) % 7, dias = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
-    h = `<div class="ch">${fl(-1, cur <= im[0].fecha.slice(0, 7))}<button class="tit" data-v="m">${MESES[m]} ${y} ▾</button>${fl(1, cur >= im[im.length - 1].fecha.slice(0, 7))}</div><div class="cg">`
+    h = `<div class="ch">${fl(-1, cur <= mn.slice(0, 7))}<button class="tit" data-v="m">${MESES[m]} ${y} ▾</button>${fl(1, cur >= mx.slice(0, 7))}</div><div class="cg">`
       + ["L", "M", "X", "J", "V", "S", "D"].map(d => `<span class="w">${d}</span>`).join("") + "<span></span>".repeat(off);
     for (let d = 1; d <= dias; d++) {
-      const n = mp[`${cur}-${z(d)}`];
-      h += n == null ? `<span class="x">${d}</span>` : `<button data-n="${n}"${n === S.idx ? ' class="sel"' : ""}>${d}</button>`;
+      const f = `${cur}-${z2(d)}`;
+      h += !ok(f) ? `<span class="x">${d}</span>` : `<button data-f="${f}"${f === act ? ' class="sel"' : ""}>${d}</button>`;
     }
   }
-  $("cal").innerHTML = h + "</div>";
+  el.innerHTML = h + "</div>";
 }
-$("fecha").onclick = e => { e.stopPropagation(); if ($("cal").hidden) { calMes = null; calVista = "d"; calRender(); } $("cal").hidden = !$("cal").hidden; };
-$("cal").onclick = e => {
+function calAbrir(el, cfg) { el._s = {mes: null, vista: "d"}; calRender(el, cfg); }
+function calClick(e, el, cfg) {
   e.stopPropagation();
   const b = e.target.closest("button"); if (!b) return;
-  const d = b.dataset;
-  if (d.d) { const t = calMes.y * 12 + calMes.m + +d.d; calMes = {y: Math.floor(t / 12), m: t % 12}; calRender(); }
-  else if (d.v) { calVista = d.v; calRender(); }
-  else if (d.k) { calMes.m = +d.k; calVista = "d"; calRender(); }
-  else if (d.y) { calMes.y = +d.y; calVista = "m"; calRender(); }
-  else { S.idx = +d.n; $("cal").hidden = true; mostrar(false); }
-};
+  const d = b.dataset, st = el._s, c = cfg();
+  if (d.d) { const t = st.mes.y * 12 + st.mes.m + +d.d; st.mes = {y: Math.floor(t / 12), m: t % 12}; calRender(el, c); }
+  else if (d.v) { st.vista = d.v; calRender(el, c); }
+  else if (d.k) { st.mes.m = +d.k; st.vista = "d"; calRender(el, c); }
+  else if (d.y) { st.mes.y = +d.y; st.vista = "m"; calRender(el, c); }
+  else if (d.f) c.pick(d.f);
+}
+const calMain = () => ({fechas: P().imagenes.map(i => i.fecha), act: P().imagenes[S.idx].fecha,
+  pick: f => { S.idx = P().imagenes.findIndex(i => i.fecha === f); $("cal").hidden = true; mostrar(false); }});
+$("fecha").onclick = e => { e.stopPropagation(); if ($("cal").hidden) calAbrir($("cal"), calMain()); $("cal").hidden = !$("cal").hidden; };
+$("cal").onclick = e => calClick(e, $("cal"), calMain);
 document.addEventListener("click", () => $("cal").hidden = true);
 document.addEventListener("keydown", e => { if (e.key === "Escape") $("cal").hidden = true; });
 $("slider").oninput = e => { S.idx = +e.target.value; mostrar(false); };
